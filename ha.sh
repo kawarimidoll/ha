@@ -182,12 +182,9 @@ ha-new() {
   HA_BRANCH="$branch_name" _ha_exec_hook pre-new || return 1
   _ha_fetch || return 1
 
-  # Create worktree with detached HEAD
-  git worktree add --detach "$worktree_path" "$(_ha_remote_head)" || return 1
+  git worktree add --no-track -b "$branch_name" "$worktree_path" "$(_ha_remote_head)" || return 1
 
-  # Move to worktree and create branch
   cd "$worktree_path" || return 1
-  git switch --create "$branch_name" --no-track
 
   HA_BRANCH="$branch_name" _ha_exec_hook post-new
 }

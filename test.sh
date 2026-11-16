@@ -2,7 +2,8 @@
 # Run: bash test.sh
 # Covers ha-mv keeping .git/worktrees/<id> in sync. A broken id does not fail
 # loudly -- the worktree just drops out of `git worktree list` -- so it is
-# asserted rather than eyeballed.
+# asserted rather than eyeballed. Also covers ha-new failing cleanly when the
+# branch already exists.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ha.sh"
 
@@ -79,6 +80,30 @@ usable() { git -C "$1" status --short >/dev/null 2>&1; echo $?; }
   check "id collision: branch untouched" "qux" "$(git -C "$tmp/base@qux" branch --show-current)"
   check "id collision: path untouched" "0" "$([[ -d "$tmp/base@qux" ]]; echo $?)"
   check "id collision: squatter unharmed" "0" "$(usable "$tmp/base@bar")"
+  rm -rf "$tmp"
+  exit $fails
+) || fails=$((fails + $?))
+
+(
+  fails=0
+  setup
+  git clone -q --bare "$tmp/base" "$tmp/origin.git"
+  git -C "$tmp/base" remote add origin "$tmp/origin.git"
+  git -C "$tmp/base" fetch -q origin
+  git -C "$tmp/base" remote set-head origin --auto >/dev/null
+  # A local branch without a worktree: only the branch creation can fail.
+  git -C "$tmp/base" branch foo
+  mkdir -p "$tmp/base/.ha/hooks"
+  echo "touch '$tmp/post-new-ran'" > "$tmp/base/.ha/hooks/post-new"
+  cd "$tmp/base" || exit 1
+  ha new foo >/dev/null 2>&1
+  check "new, branch exists: fails" "1" "$?"
+  check "new, branch exists: post-new skipped" "1" "$([[ -e "$tmp/post-new-ran" ]]; echo $?)"
+  check "new, branch exists: no worktree left" "1" "$([[ -d "$tmp/base@foo" ]]; echo $?)"
+  ha new bar >/dev/null 2>&1
+  check "new: branch created" "bar" "$(git -C "$tmp/base@bar" branch --show-current)"
+  check "new: branch has no upstream" "" \
+    "$(git -C "$tmp/base@bar" rev-parse --abbrev-ref '@{u}' 2>/dev/null)"
   rm -rf "$tmp"
   exit $fails
 ) || fails=$((fails + $?))
