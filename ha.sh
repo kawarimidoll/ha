@@ -38,6 +38,19 @@ _ha_exec_hook() {
   ( source "$hook_file" )
 }
 
+# Internal: check if a worktree is locked, which even
+# `git worktree remove --force` refuses
+_ha_is_locked() {
+  [[ -e "$(git -C "$1" rev-parse --absolute-git-dir)/locked" ]]
+}
+
+# Internal: run hooks after a command created a worktree
+# post-<cmd> may build on the shared setup in post-create, so a failed
+# post-create skips it.
+_ha_exec_create_hooks() {
+  _ha_exec_hook post-create && _ha_exec_hook "post-$1"
+}
+
 # Main entry point
 ha() {
   local cmd="$1"
@@ -113,7 +126,7 @@ ha-get() {
 
   cd "$worktree_path" || return 1
 
-  HA_BRANCH="$branch_name" _ha_exec_hook post-get
+  HA_BRANCH="$branch_name" _ha_exec_create_hooks get
 }
 
 # Checkout GitHub PR as worktree (number, URL, or branch)
@@ -139,7 +152,7 @@ ha-pr() {
 
   cd "$worktree_path" || return 1
 
-  HA_BRANCH="$branch_name" _ha_exec_hook post-pr
+  HA_BRANCH="$branch_name" _ha_exec_create_hooks pr
 }
 
 # Extract current branch to worktree (from base only)
@@ -164,7 +177,7 @@ ha-extract() {
 
   cd "$worktree_path" || return 1
 
-  HA_BRANCH="$branch_name" _ha_exec_hook post-extract
+  HA_BRANCH="$branch_name" _ha_exec_create_hooks extract
 }
 
 # Create new worktree + branch from remote-head
@@ -186,7 +199,7 @@ ha-new() {
 
   cd "$worktree_path" || return 1
 
-  HA_BRANCH="$branch_name" _ha_exec_hook post-new
+  HA_BRANCH="$branch_name" _ha_exec_create_hooks new
 }
 
 # Rename current worktree + branch
@@ -259,13 +272,21 @@ ha-del() {
     fi
   fi
 
+  if _ha_is_locked "$current_path"; then
+    echo "Error: Worktree is locked" >&2
+    return 1
+  fi
+
+  # After the safety checks, so teardown never runs for a delete that aborts.
+  HA_BRANCH="$branch_name" _ha_exec_hook pre-remove || return 1
+
   cd "$(_ha_base_path)" || return 1
 
+  # --force: the tree was checked clean above, so anything new is the hook's.
+  git worktree remove --force "$current_path" || return 1
   if [[ "$force" == true ]]; then
-    git worktree remove --force "$current_path" || return 1
     git branch -D "$branch_name" || return 1
   else
-    git worktree remove "$current_path" || return 1
     git branch -d "$branch_name" || return 1
   fi
 }
@@ -406,19 +427,41 @@ ha-gone() {
   printf '%s\n' "${mergeable[@]}"
   echo ""
 
-  local worktree_path
+  local base_path="$(_ha_base_path)"
+
+  ( cd "$base_path" && HA_BRANCHES="$(printf '%s\n' "${mergeable[@]}")" _ha_exec_hook pre-gone ) || return 1
+
+  local worktree_path deleted=()
   for branch in "${mergeable[@]}"; do
     # Resolve worktree path from branch name
     worktree_path=$(git worktree list | grep -F "[$branch]" | awk '{print $1}')
 
     if [[ -n "$worktree_path" ]]; then
+      # Check what `git worktree remove` would refuse before pre-remove, so
+      # teardown never runs for a worktree that stays.
+      if [[ -n "$(git -C "$worktree_path" status --porcelain)" ]]; then
+        echo "Skipped (uncommitted changes): $branch" >&2
+        continue
+      fi
+      if _ha_is_locked "$worktree_path"; then
+        echo "Skipped (locked): $branch" >&2
+        continue
+      fi
+      if ! ( cd "$worktree_path" && HA_BRANCH="$branch" _ha_exec_hook pre-remove ); then
+        echo "Skipped (pre-remove failed): $branch" >&2
+        continue
+      fi
+
       echo "Removing worktree: $worktree_path"
-      git worktree remove "$worktree_path" || continue
+      # --force: the tree was checked clean above, so anything new is the hook's.
+      git worktree remove --force "$worktree_path" || continue
     fi
 
     echo "Deleting branch: $branch"
-    git branch -d "$branch"
+    git branch -d "$branch" && deleted+=("$branch")
   done
+
+  ( cd "$base_path" && HA_BRANCHES="$(printf '%s\n' "${deleted[@]}")" _ha_exec_hook post-gone )
 }
 
 # Run hook manually (in subshell)

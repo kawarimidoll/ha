@@ -100,13 +100,18 @@ around each command, passing the target branch as `$HA_BRANCH`.
 | `pre-extract` / `post-extract` | around `ha extract` |
 | `pre-del` | before `ha del` |
 | `pre-mv` | before `ha mv` |
+| `pre-gone` / `post-gone` | around `ha gone`, once (`$HA_BRANCHES`, one per line) |
+| `post-create` | after any worktree creation (`new`/`get`/`pr`/`extract`), before `post-<cmd>` |
+| `pre-remove` | before any worktree removal (`del`, each worktree in `gone`) |
 
 - **`pre-*` hooks can abort** by exiting non-zero, and may enforce rules — e.g. a
   `pre-new` that requires `feat/`, `fix/`, or `chore/` branch prefixes. Respect any
   such convention when you choose a branch name.
-- **`post-*` hooks have side effects** — a common `post-new` runs `ha link .envrc`,
+- **`post-*` hooks have side effects** — a common `post-create` runs `ha link .envrc`,
   `ha copy .claude`, `direnv allow`. This is why invoking `ha new` is preferable to a
   raw `git worktree add` when a project relies on those.
+- **`pre-remove` does teardown** — likewise, prefer `ha del`/`ha gone` over a raw
+  `git worktree remove` when a project has one.
 
 ## Current worktrees
 

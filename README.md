@@ -63,6 +63,9 @@ This keeps your dev URL consistent regardless of which worktree you're working i
 
 Per-repository hooks in `.ha/hooks/`:
 
+Hooks come in two layers. Command hooks fire for their own command only;
+lifecycle hooks fire for every command that creates or removes a worktree.
+
 | Hook | Timing |
 |------|--------|
 | `pre-new` | Before `ha new` |
@@ -75,11 +78,26 @@ Per-repository hooks in `.ha/hooks/`:
 | `post-extract` | After `ha extract` |
 | `pre-del` | Before `ha del` |
 | `pre-mv` | Before `ha mv` |
+| `pre-gone` | Before `ha gone` deletes anything, once |
+| `post-gone` | After `ha gone`, once |
 
-Pre-hooks can abort the command by exiting with non-zero status.
+| Lifecycle hook | Timing | Fired by |
+|----------------|--------|----------|
+| `post-create` | After a worktree is created, before `post-<cmd>` | `new`, `get`, `pr`, `extract` |
+| `pre-remove` | Right before a worktree is removed, after ha's own safety checks | `del`, `gone` (each worktree) |
+
+Put shared setup and teardown (`ha link`, `direnv allow`, stopping containers)
+in the lifecycle hooks, and command-specific rules (branch naming) in the
+command hooks.
+
+Pre-hooks can abort the command by exiting with non-zero status. Under
+`ha gone`, a failing `pre-remove` skips that branch only. A failing
+`post-create` skips `post-<cmd>`.
 
 Hooks receive `HA_BRANCH` environment variable with the target branch name.
-(`ha invoke` does not set this automatically)
+(`ha invoke` does not set this automatically) `pre-gone` and `post-gone`
+receive `HA_BRANCHES` instead: the branches to delete and the branches
+deleted, one per line.
 
 Hooks can reuse each other: a `post-pr` containing `ha invoke post-get` runs the
 same setup, with `HA_BRANCH` inherited.
@@ -93,7 +111,7 @@ fi
 ```
 
 ```bash
-# .ha/hooks/post-new
+# .ha/hooks/post-create
 ha link .envrc
 ha copy .claude
 direnv allow .

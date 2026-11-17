@@ -2,8 +2,8 @@
 # Run: bash test.sh
 # Covers ha-mv keeping .git/worktrees/<id> in sync. A broken id does not fail
 # loudly -- the worktree just drops out of `git worktree list` -- so it is
-# asserted rather than eyeballed. Also covers ha-new failing cleanly when the
-# branch already exists.
+# asserted rather than eyeballed. Also covers which hooks fire, in what order
+# and where, and that teardown hooks never run for a worktree that stays.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ha.sh"
 
@@ -84,26 +84,113 @@ usable() { git -C "$1" status --short >/dev/null 2>&1; echo $?; }
   exit $fails
 ) || fails=$((fails + $?))
 
-(
-  fails=0
-  setup
+with_origin() {
   git clone -q --bare "$tmp/base" "$tmp/origin.git"
   git -C "$tmp/base" remote add origin "$tmp/origin.git"
   git -C "$tmp/base" fetch -q origin
   git -C "$tmp/base" remote set-head origin --auto >/dev/null
+}
+
+# Each named hook appends "<hook> <branch(es)> <cwd basename>" to $tmp/log.
+log_hooks() {
+  mkdir -p "$tmp/base/.ha/hooks"
+  local name
+  for name in "$@"; do
+    echo "echo \"$name \${HA_BRANCH:-\$(echo \$HA_BRANCHES)} \${PWD##*/}\" >> '$tmp/log'" \
+      > "$tmp/base/.ha/hooks/$name"
+  done
+}
+
+# A branch whose upstream existed and is gone, checked out in base@<name>.
+add_gone() {
+  git -C "$tmp/base" worktree add -q "$tmp/base@$1" -b "$1"
+  git -C "$tmp/origin.git" branch "$1" HEAD
+  git -C "$tmp/base" fetch -q origin
+  git -C "$tmp/base" branch -q -u "origin/$1" "$1"
+  git -C "$tmp/origin.git" branch -q -D "$1"
+}
+
+(
+  fails=0
+  setup
+  with_origin
   # A local branch without a worktree: only the branch creation can fail.
   git -C "$tmp/base" branch foo
-  mkdir -p "$tmp/base/.ha/hooks"
-  echo "touch '$tmp/post-new-ran'" > "$tmp/base/.ha/hooks/post-new"
+  log_hooks post-new
   cd "$tmp/base" || exit 1
   ha new foo >/dev/null 2>&1
   check "new, branch exists: fails" "1" "$?"
-  check "new, branch exists: post-new skipped" "1" "$([[ -e "$tmp/post-new-ran" ]]; echo $?)"
+  check "new, branch exists: post-new skipped" "" "$(cat "$tmp/log" 2>/dev/null)"
   check "new, branch exists: no worktree left" "1" "$([[ -d "$tmp/base@foo" ]]; echo $?)"
   ha new bar >/dev/null 2>&1
   check "new: branch created" "bar" "$(git -C "$tmp/base@bar" branch --show-current)"
   check "new: branch has no upstream" "" \
     "$(git -C "$tmp/base@bar" rev-parse --abbrev-ref '@{u}' 2>/dev/null)"
+  rm -rf "$tmp"
+  exit $fails
+) || fails=$((fails + $?))
+
+(
+  fails=0
+  setup
+  with_origin
+  log_hooks post-create post-new
+  cd "$tmp/base" || exit 1
+  ha new foo >/dev/null 2>&1
+  check "new: post-create, then post-new, in the worktree" \
+    "post-create foo base@foo|post-new foo base@foo" "$(paste -sd'|' "$tmp/log")"
+  rm -rf "$tmp"
+  exit $fails
+) || fails=$((fails + $?))
+
+(
+  fails=0
+  setup
+  with_origin
+  log_hooks pre-del pre-remove
+  git -C "$tmp/base" worktree add -q "$tmp/base@foo" -b foo
+  cd "$tmp/base@foo" || exit 1
+  touch dirty
+  ha del >/dev/null 2>&1
+  check "del, dirty: pre-remove skipped" "pre-del foo base@foo" "$(paste -sd'|' "$tmp/log")"
+  rm dirty "$tmp/log"
+  git -C "$tmp/base" worktree lock "$tmp/base@foo"
+  ha del >/dev/null 2>&1
+  check "del, locked: pre-remove skipped" "pre-del foo base@foo" "$(paste -sd'|' "$tmp/log")"
+  git -C "$tmp/base" worktree unlock "$tmp/base@foo"
+  rm "$tmp/log"
+  echo 'touch teardown.log' >> "$tmp/base/.ha/hooks/pre-remove"
+  ha del >/dev/null 2>&1
+  check "del: pre-del, then pre-remove, in the worktree" \
+    "pre-del foo base@foo|pre-remove foo base@foo" "$(paste -sd'|' "$tmp/log")"
+  check "del: removed despite the hook's file" "1" "$([[ -d "$tmp/base@foo" ]]; echo $?)"
+  rm -rf "$tmp"
+  exit $fails
+) || fails=$((fails + $?))
+
+(
+  fails=0
+  setup
+  with_origin
+  log_hooks pre-gone post-gone pre-remove
+  # A teardown leaving a file behind must not block the removal.
+  echo 'touch teardown.log' >> "$tmp/base/.ha/hooks/pre-remove"
+  echo '[[ "$HA_BRANCH" != baz ]]' >> "$tmp/base/.ha/hooks/pre-remove"
+  add_gone foo
+  add_gone bar
+  add_gone baz
+  add_gone qux
+  touch "$tmp/base@bar/dirty"
+  git -C "$tmp/base" worktree lock "$tmp/base@qux"
+  cd "$tmp/base" || exit 1
+  ha gone >/dev/null 2>&1
+  check "gone: hooks per batch and per worktree" \
+    "pre-gone bar baz foo qux base|pre-remove baz base@baz|pre-remove foo base@foo|post-gone foo base" \
+    "$(paste -sd'|' "$tmp/log")"
+  check "gone: removed" "1" "$([[ -d "$tmp/base@foo" ]]; echo $?)"
+  check "gone: dirty kept" "0" "$([[ -d "$tmp/base@bar" ]]; echo $?)"
+  check "gone: locked kept" "0" "$([[ -d "$tmp/base@qux" ]]; echo $?)"
+  check "gone: pre-remove failure kept" "0" "$([[ -d "$tmp/base@baz" ]]; echo $?)"
   rm -rf "$tmp"
   exit $fails
 ) || fails=$((fails + $?))
