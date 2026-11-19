@@ -478,7 +478,11 @@ ha-invoke() {
     return 1
   fi
 
-  ( source "$hook_file" )
+  # Keep an inherited HA_BRANCH: a hook invoking another passes its target on.
+  (
+    export HA_BRANCH="${HA_BRANCH:-$(git branch --show-current)}"
+    source "$hook_file"
+  )
 }
 
 # Completion

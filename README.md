@@ -95,7 +95,8 @@ Pre-hooks can abort the command by exiting with non-zero status. Under
 `post-create` skips `post-<cmd>`.
 
 Hooks receive `HA_BRANCH` environment variable with the target branch name.
-(`ha invoke` does not set this automatically) `pre-gone` and `post-gone`
+`ha invoke` keeps an inherited `HA_BRANCH` and otherwise sets the current
+branch (empty on a detached HEAD). `pre-gone` and `post-gone`
 receive `HA_BRANCHES` instead: the branches to delete and the branches
 deleted, one per line.
 

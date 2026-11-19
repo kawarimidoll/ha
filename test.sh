@@ -7,6 +7,9 @@
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ha.sh"
 
+# The hook logs read these, so a value from the calling shell would leak in.
+unset HA_BRANCH HA_BRANCHES
+
 fails=0
 tmp=
 
@@ -191,6 +194,20 @@ add_gone() {
   check "gone: dirty kept" "0" "$([[ -d "$tmp/base@bar" ]]; echo $?)"
   check "gone: locked kept" "0" "$([[ -d "$tmp/base@qux" ]]; echo $?)"
   check "gone: pre-remove failure kept" "0" "$([[ -d "$tmp/base@baz" ]]; echo $?)"
+  rm -rf "$tmp"
+  exit $fails
+) || fails=$((fails + $?))
+
+(
+  fails=0
+  setup
+  log_hooks post-create
+  git -C "$tmp/base" worktree add -q "$tmp/base@foo" -b foo
+  cd "$tmp/base@foo" || exit 1
+  ha invoke post-create
+  HA_BRANCH=bar ha invoke post-create
+  check "invoke: current branch, unless inherited" \
+    "post-create foo base@foo|post-create bar base@foo" "$(paste -sd'|' "$tmp/log")"
   rm -rf "$tmp"
   exit $fails
 ) || fails=$((fails + $?))
