@@ -94,6 +94,11 @@ Pre-hooks can abort the command by exiting with non-zero status. Under
 `ha gone`, a failing `pre-remove` skips that branch only. A failing
 `post-create` skips `post-<cmd>`.
 
+Hooks run inside the worktree they target, or in base while it does not exist
+yet: `pre-new`, `pre-get`, `pre-pr`, `pre-extract`, `pre-gone` and `post-gone`
+run in base wherever ha was called from. `ha invoke` runs in the current
+directory.
+
 Hooks receive `HA_BRANCH` environment variable with the target branch name.
 `ha invoke` keeps an inherited `HA_BRANCH` and otherwise sets the current
 branch (empty on a detached HEAD). `pre-gone` and `post-gone`

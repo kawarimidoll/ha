@@ -152,11 +152,13 @@ add_gone() {
   with_origin
   log_hooks pre-del pre-remove
   git -C "$tmp/base" worktree add -q "$tmp/base@foo" -b foo
-  cd "$tmp/base@foo" || exit 1
-  touch dirty
+  # An empty dir stays out of git status, so del still sees a clean tree.
+  mkdir "$tmp/base@foo/sub"
+  cd "$tmp/base@foo/sub" || exit 1
+  touch ../dirty
   ha del >/dev/null 2>&1
   check "del, dirty: pre-remove skipped" "pre-del foo base@foo" "$(paste -sd'|' "$tmp/log")"
-  rm dirty "$tmp/log"
+  rm ../dirty "$tmp/log"
   git -C "$tmp/base" worktree lock "$tmp/base@foo"
   ha del >/dev/null 2>&1
   check "del, locked: pre-remove skipped" "pre-del foo base@foo" "$(paste -sd'|' "$tmp/log")"
@@ -164,9 +166,22 @@ add_gone() {
   rm "$tmp/log"
   echo 'touch teardown.log' >> "$tmp/base/.ha/hooks/pre-remove"
   ha del >/dev/null 2>&1
-  check "del: pre-del, then pre-remove, in the worktree" \
+  check "del: pre-del, then pre-remove, at the worktree root" \
     "pre-del foo base@foo|pre-remove foo base@foo" "$(paste -sd'|' "$tmp/log")"
   check "del: removed despite the hook's file" "1" "$([[ -d "$tmp/base@foo" ]]; echo $?)"
+  rm -rf "$tmp"
+  exit $fails
+) || fails=$((fails + $?))
+
+(
+  fails=0
+  setup
+  log_hooks pre-mv
+  git -C "$tmp/base" worktree add -q "$tmp/base@foo" -b foo
+  mkdir "$tmp/base@foo/sub"
+  cd "$tmp/base@foo/sub" || exit 1
+  ha mv bar >/dev/null 2>&1
+  check "mv: pre-mv at the worktree root" "pre-mv bar base@foo" "$(cat "$tmp/log")"
   rm -rf "$tmp"
   exit $fails
 ) || fails=$((fails + $?))
@@ -194,6 +209,24 @@ add_gone() {
   check "gone: dirty kept" "0" "$([[ -d "$tmp/base@bar" ]]; echo $?)"
   check "gone: locked kept" "0" "$([[ -d "$tmp/base@qux" ]]; echo $?)"
   check "gone: pre-remove failure kept" "0" "$([[ -d "$tmp/base@baz" ]]; echo $?)"
+  rm -rf "$tmp"
+  exit $fails
+) || fails=$((fails + $?))
+
+(
+  fails=0
+  setup
+  with_origin
+  log_hooks pre-new pre-extract
+  git -C "$tmp/base" worktree add -q "$tmp/base@foo" -b foo
+  mkdir "$tmp/base@foo/sub" "$tmp/base/sub"
+  cd "$tmp/base@foo/sub" || exit 1
+  ha new bar >/dev/null 2>&1
+  git -C "$tmp/base" switch -q -c qux
+  cd "$tmp/base/sub" || exit 1
+  ha extract >/dev/null 2>&1
+  check "pre-new, pre-extract: in base wherever called from" \
+    "pre-new bar base|pre-extract qux base" "$(paste -sd'|' "$tmp/log")"
   rm -rf "$tmp"
   exit $fails
 ) || fails=$((fails + $?))

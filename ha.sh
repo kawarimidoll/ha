@@ -3,7 +3,7 @@
 # Usage: source this file from your shell rc
 # Compatible with bash and zsh
 
-HA_VERSION="2026.02.13"
+HA_VERSION="2026.12.03"
 
 # Internal: get base worktree path
 _ha_base_path() {
@@ -30,12 +30,15 @@ _ha_fetch() {
   git fetch --all --prune --quiet
 }
 
-# Internal: run hook if exists (in subshell)
+# Internal: run hook if exists (in subshell, from the directory $2 if given)
 # Returns: 0 if hook doesn't exist, otherwise hook's exit status
 _ha_exec_hook() {
   local hook_file="$(_ha_base_path)/.ha/hooks/$1"
   [[ -f "$hook_file" ]] || return 0
-  ( source "$hook_file" )
+  (
+    [[ -z "$2" ]] || cd "$2" || exit 1
+    source "$hook_file"
+  )
 }
 
 # Internal: check if a worktree is locked, which even
@@ -112,7 +115,7 @@ ha-get() {
 
   local worktree_path="$(_ha_worktree_path "$branch_name")"
 
-  HA_BRANCH="$branch_name" _ha_exec_hook pre-get || return 1
+  HA_BRANCH="$branch_name" _ha_exec_hook pre-get "$(_ha_base_path)" || return 1
   _ha_fetch || return 1
 
   # Check if remote branch exists
@@ -146,7 +149,7 @@ ha-pr() {
 
   local worktree_path="$(_ha_worktree_path "$branch_name")"
 
-  HA_BRANCH="$branch_name" _ha_exec_hook pre-pr || return 1
+  HA_BRANCH="$branch_name" _ha_exec_hook pre-pr "$(_ha_base_path)" || return 1
 
   gh pr checkout "$pr" --worktree "$worktree_path" || return 1
 
@@ -167,7 +170,7 @@ ha-extract() {
 
   local worktree_path="$(_ha_worktree_path "$branch_name")"
 
-  HA_BRANCH="$branch_name" _ha_exec_hook pre-extract || return 1
+  HA_BRANCH="$branch_name" _ha_exec_hook pre-extract "$(_ha_base_path)" || return 1
 
   # Detach base first to release the branch
   git checkout --detach "$(_ha_remote_head)" || return 1
@@ -192,7 +195,7 @@ ha-new() {
 
   local worktree_path="$(_ha_worktree_path "$branch_name")"
 
-  HA_BRANCH="$branch_name" _ha_exec_hook pre-new || return 1
+  HA_BRANCH="$branch_name" _ha_exec_hook pre-new "$(_ha_base_path)" || return 1
   _ha_fetch || return 1
 
   git worktree add --no-track -b "$branch_name" "$worktree_path" "$(_ha_remote_head)" || return 1
@@ -229,7 +232,7 @@ ha-mv() {
     return 1
   fi
 
-  HA_BRANCH="$new_name" _ha_exec_hook pre-mv || return 1
+  HA_BRANCH="$new_name" _ha_exec_hook pre-mv "$current_path" || return 1
 
   git branch -m "$new_name" || return 1
   git worktree move "$current_path" "$new_path" || return 1
@@ -256,7 +259,7 @@ ha-del() {
   local current_path="$(git rev-parse --show-toplevel)"
   local branch_name="$(git branch --show-current)"
 
-  HA_BRANCH="$branch_name" _ha_exec_hook pre-del || return 1
+  HA_BRANCH="$branch_name" _ha_exec_hook pre-del "$current_path" || return 1
 
   if [[ "$force" == false ]]; then
     if [[ -n "$(git status --porcelain)" ]]; then
@@ -278,7 +281,7 @@ ha-del() {
   fi
 
   # After the safety checks, so teardown never runs for a delete that aborts.
-  HA_BRANCH="$branch_name" _ha_exec_hook pre-remove || return 1
+  HA_BRANCH="$branch_name" _ha_exec_hook pre-remove "$current_path" || return 1
 
   cd "$(_ha_base_path)" || return 1
 
@@ -429,7 +432,7 @@ ha-gone() {
 
   local base_path="$(_ha_base_path)"
 
-  ( cd "$base_path" && HA_BRANCHES="$(printf '%s\n' "${mergeable[@]}")" _ha_exec_hook pre-gone ) || return 1
+  HA_BRANCHES="$(printf '%s\n' "${mergeable[@]}")" _ha_exec_hook pre-gone "$base_path" || return 1
 
   local worktree_path deleted=()
   for branch in "${mergeable[@]}"; do
@@ -447,7 +450,7 @@ ha-gone() {
         echo "Skipped (locked): $branch" >&2
         continue
       fi
-      if ! ( cd "$worktree_path" && HA_BRANCH="$branch" _ha_exec_hook pre-remove ); then
+      if ! HA_BRANCH="$branch" _ha_exec_hook pre-remove "$worktree_path"; then
         echo "Skipped (pre-remove failed): $branch" >&2
         continue
       fi
@@ -461,7 +464,7 @@ ha-gone() {
     git branch -d "$branch" && deleted+=("$branch")
   done
 
-  ( cd "$base_path" && HA_BRANCHES="$(printf '%s\n' "${deleted[@]}")" _ha_exec_hook post-gone )
+  HA_BRANCHES="$(printf '%s\n' "${deleted[@]}")" _ha_exec_hook post-gone "$base_path"
 }
 
 # Run hook manually (in subshell)
