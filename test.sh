@@ -188,6 +188,24 @@ add_gone() {
 (
   fails=0
   setup
+  with_origin
+  add_gone foo
+  mv "$tmp/base@foo" "$tmp/my base@foo"
+  mv "$tmp/base" "$tmp/my base"
+  git -C "$tmp/my base" worktree repair "$tmp/my base@foo" 2>/dev/null
+  cd "$tmp/my base" || exit 1
+  ha new bar >/dev/null 2>&1
+  check "spaced base: new" "bar" "$(git -C "$tmp/my base@bar" branch --show-current 2>/dev/null)"
+  cd "$tmp/my base" || exit 1
+  ha gone >/dev/null 2>&1
+  check "spaced base: gone" "1" "$([[ -d "$tmp/my base@foo" ]]; echo $?)"
+  rm -rf "$tmp"
+  exit $fails
+) || fails=$((fails + $?))
+
+(
+  fails=0
+  setup
   log_hooks pre-mv
   git -C "$tmp/base" worktree add -q "$tmp/base@foo" -b foo
   mkdir "$tmp/base@foo/sub"

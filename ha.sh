@@ -7,7 +7,7 @@ HA_VERSION="2026.12.03"
 
 # Internal: get base worktree path
 _ha_base_path() {
-  git worktree list | head -1 | awk '{print $1}'
+  git worktree list --porcelain | awk 'NR == 1 { print substr($0, 10); exit }'
 }
 
 # Internal: get worktree path for branch
@@ -298,17 +298,13 @@ ha-del() {
 ha-cd() {
   local selected
   # Format: "branch<TAB>/path/to/worktree"
-  # Extract branch from [...] or show "detached HEAD" for detached
-  selected=$(git worktree list | awk '
-    {
-      path = $1
-      if (match($0, /\[[^\]]+\]/)) {
-        branch = substr($0, RSTART+1, RLENGTH-2)
-      } else {
-        branch = "detached HEAD (" $2 ")"
-      }
-      print branch "\t" path
-    }
+  # Porcelain records end with a blank line; detached ones have no branch line.
+  selected=$(git worktree list --porcelain | awk '
+    /^worktree / { path = substr($0, 10) }
+    /^HEAD / { head = substr($0, 6, 7) }
+    /^branch / { branch = substr($0, 19) }
+    /^detached$/ { branch = "detached HEAD (" head ")" }
+    /^$/ { print branch "\t" path; branch = "" }
   ' | fzf --no-multi --exit-0 -d '\t' --with-nth=1 \
       --preview="git -C {2} log -15 --oneline --decorate")
 
@@ -437,7 +433,10 @@ ha-gone() {
   local worktree_path deleted=()
   for branch in "${mergeable[@]}"; do
     # Resolve worktree path from branch name
-    worktree_path=$(git worktree list | grep -F "[$branch]" | awk '{print $1}')
+    worktree_path=$(git worktree list --porcelain | awk -v ref="branch refs/heads/$branch" '
+      /^worktree / { path = substr($0, 10) }
+      $0 == ref { print path }
+    ')
 
     if [[ -n "$worktree_path" ]]; then
       # Check what `git worktree remove` would refuse before pre-remove, so
