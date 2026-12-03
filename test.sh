@@ -176,6 +176,18 @@ add_gone() {
 (
   fails=0
   setup
+  with_origin
+  git -C "$tmp/base" worktree add -q "$tmp/base@fix+c" -b fix+c
+  cd "$tmp/base@fix+c" || exit 1
+  ha del >/dev/null 2>&1
+  check "del: merged branch named like a regex" "1" "$([[ -d "$tmp/base@fix+c" ]]; echo $?)"
+  rm -rf "$tmp"
+  exit $fails
+) || fails=$((fails + $?))
+
+(
+  fails=0
+  setup
   log_hooks pre-mv
   git -C "$tmp/base" worktree add -q "$tmp/base@foo" -b foo
   mkdir "$tmp/base@foo/sub"

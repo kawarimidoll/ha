@@ -268,7 +268,7 @@ ha-del() {
       return 1
     fi
 
-    if ! git branch --merged "$(_ha_remote_head)" | grep -qE "^\*?\s*$branch_name$"; then
+    if ! git branch --merged "$(_ha_remote_head)" --format='%(refname:short)' | grep -qxF "$branch_name"; then
       echo "Error: Branch '$branch_name' is not merged into $(_ha_remote_head)" >&2
       echo "Use 'ha del -f' to force delete" >&2
       return 1
