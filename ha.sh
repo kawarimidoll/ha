@@ -458,6 +458,9 @@ ha-gone() {
       echo "Removing worktree: $worktree_path"
       # --force: the tree was checked clean above, so anything new is the hook's.
       git worktree remove --force "$worktree_path" || continue
+      # Called from inside that worktree, the shell now sits in a deleted dir
+      # where every later git call fails.
+      [[ -d "$PWD" ]] || cd "$base_path" || return 1
     fi
 
     echo "Deleting branch: $branch"

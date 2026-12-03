@@ -217,6 +217,23 @@ add_gone() {
   fails=0
   setup
   with_origin
+  log_hooks pre-remove post-gone
+  add_gone foo
+  add_gone bar
+  # Removed before bar, so bar is handled from a deleted cwd.
+  cd "$tmp/base@bar" || exit 1
+  ha gone >/dev/null 2>&1
+  check "gone, from a removed worktree: carries on" \
+    "pre-remove bar base@bar|pre-remove foo base@foo|post-gone bar foo base" "$(paste -sd'|' "$tmp/log")"
+  check "gone, from a removed worktree: ends in base" "$tmp/base" "$PWD"
+  rm -rf "$tmp"
+  exit $fails
+) || fails=$((fails + $?))
+
+(
+  fails=0
+  setup
+  with_origin
   log_hooks pre-new pre-extract
   git -C "$tmp/base" worktree add -q "$tmp/base@foo" -b foo
   mkdir "$tmp/base@foo/sub" "$tmp/base/sub"
