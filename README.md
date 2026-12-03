@@ -103,7 +103,8 @@ Hooks receive `HA_BRANCH` environment variable with the target branch name.
 `ha invoke` keeps an inherited `HA_BRANCH` and otherwise sets the current
 branch (empty on a detached HEAD). `pre-gone` and `post-gone`
 receive `HA_BRANCHES` instead: the branches to delete and the branches
-deleted, one per line.
+deleted, one per line. Set `HA_BRANCH` yourself when they `ha invoke` a
+per-branch hook, which would otherwise get base's branch.
 
 Hooks can reuse each other: a `post-pr` containing `ha invoke post-get` runs the
 same setup, with `HA_BRANCH` inherited.
