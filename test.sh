@@ -206,6 +206,29 @@ add_gone() {
 (
   fails=0
   setup
+  with_origin
+  git -C "$tmp/base" worktree add -q "$tmp/base@foo" -b foo
+  git -C "$tmp/base@foo" commit -q --allow-empty -m work
+  git -C "$tmp/base" worktree add -q "$tmp/base@bar" -b bar foo
+  # The work lands on the remote head; base's own branch stays behind it.
+  git -C "$tmp/origin.git" fetch -q "$tmp/base" "foo:$(git -C "$tmp/origin.git" symbolic-ref --short HEAD)"
+  git -C "$tmp/origin.git" branch foo HEAD
+  git -C "$tmp/base" fetch -q origin
+  git -C "$tmp/base" branch -q -u origin/foo foo
+  git -C "$tmp/origin.git" branch -q -D foo
+  cd "$tmp/base" || exit 1
+  ha gone >/dev/null 2>&1
+  check "gone, base behind: branch deleted" "1" "$(git -C "$tmp/base" rev-parse -q --verify foo >/dev/null; echo $?)"
+  cd "$tmp/base@bar" || exit 1
+  ha del >/dev/null 2>&1
+  check "del, base behind: branch deleted" "1" "$(git -C "$tmp/base" rev-parse -q --verify bar >/dev/null; echo $?)"
+  rm -rf "$tmp"
+  exit $fails
+) || fails=$((fails + $?))
+
+(
+  fails=0
+  setup
   log_hooks pre-mv
   git -C "$tmp/base" worktree add -q "$tmp/base@foo" -b foo
   mkdir "$tmp/base@foo/sub"

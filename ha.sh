@@ -285,13 +285,11 @@ ha-del() {
 
   cd "$(_ha_base_path)" || return 1
 
-  # --force: the tree was checked clean above, so anything new is the hook's.
+  # Forced, as the checks above (or -f) stand in for git's: anything new in
+  # the tree is the hook's, and `branch -d` would judge the merge against
+  # base's HEAD, which may lag behind the remote head.
   git worktree remove --force "$current_path" || return 1
-  if [[ "$force" == true ]]; then
-    git branch -D "$branch_name" || return 1
-  else
-    git branch -d "$branch_name" || return 1
-  fi
+  git branch -D "$branch_name" || return 1
 }
 
 # Select worktree with fzf and cd
@@ -463,7 +461,9 @@ ha-gone() {
     fi
 
     echo "Deleting branch: $branch"
-    git branch -d "$branch" && deleted+=("$branch")
+    # -D: merged into the remote head was checked above; -d would judge
+    # against base's HEAD, which may lag behind it.
+    git branch -D "$branch" && deleted+=("$branch")
   done
 
   HA_BRANCHES="$(printf '%s\n' "${deleted[@]}")" _ha_exec_hook post-gone "$base_path"
