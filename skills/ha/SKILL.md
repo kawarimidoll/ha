@@ -40,7 +40,7 @@ is about *awareness*, not driving `ha` for the user.
 |---|---|---|
 | `ha new [name]` | Create worktree + branch from remote HEAD (default `wip-$RANDOM`) | yes → worktree |
 | `ha get <branch>` | Check out a remote branch as a worktree | yes → worktree |
-| `ha pr <num\|url>` | Check out a GitHub PR as a worktree (`gh`; forks too) | yes → worktree |
+| `ha pr [-f] <num\|url>` | Check out a GitHub PR as a worktree (`gh`; forks too; `-f` resets to a force-pushed head) | yes → worktree |
 | `ha extract` | Move current base branch into a worktree | yes → worktree |
 | `ha mv <name>` | Rename current worktree + branch | yes → worktree |
 | `ha del [-f]` | Delete current worktree + branch | yes → base |

@@ -82,7 +82,8 @@ Usage: ha <command> [args]
 Commands:
   new [name]    Create new worktree + branch and cd (default: wip-$RANDOM)
   get <branch>  Checkout remote branch as worktree
-  pr <num|url>  Checkout GitHub PR as worktree (needs gh)
+  pr [-f] <num|url>
+                Checkout GitHub PR as worktree (needs gh)
   extract       Extract current branch to worktree
   mv <name>     Rename current worktree + branch
   del [-f]      Delete current worktree + branch
@@ -133,10 +134,18 @@ ha-get() {
 }
 
 # Checkout GitHub PR as worktree (number, URL, or branch)
+# -f: reset an existing local branch to the PR head (e.g. after a force-push).
+#     gh resets with `git reset --hard`, so ignored and untracked files survive.
 ha-pr() {
+  local force=()
+  if [[ "$1" == "-f" ]]; then
+    force=(--force)
+    shift
+  fi
+
   local pr="$1"
   if [[ -z "$pr" ]]; then
-    echo "Usage: ha pr <number|url>" >&2
+    echo "Usage: ha pr [-f] <number|url>" >&2
     return 1
   fi
 
@@ -151,11 +160,19 @@ ha-pr() {
 
   HA_BRANCH="$branch_name" _ha_exec_hook pre-pr "$(_ha_base_path)" || return 1
 
-  gh pr checkout "$pr" --worktree "$worktree_path" || return 1
+  # gh reuses a worktree already at the path, and post-create is for new ones.
+  local created=true
+  [[ -d "$worktree_path" ]] && created=false
+
+  gh pr checkout "$pr" --worktree "$worktree_path" "${force[@]}" || return 1
 
   cd "$worktree_path" || return 1
 
-  HA_BRANCH="$branch_name" _ha_exec_create_hooks pr
+  if [[ "$created" == true ]]; then
+    HA_BRANCH="$branch_name" _ha_exec_create_hooks pr
+  else
+    HA_BRANCH="$branch_name" _ha_exec_hook post-pr
+  fi
 }
 
 # Extract current branch to worktree (from base only)

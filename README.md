@@ -8,7 +8,7 @@ Git Worktree Manager - Simple shell functions for managing git worktrees.
 |---------|-------------|
 | `ha new [name]` | Create new worktree + branch (default: wip-$RANDOM) |
 | `ha get <branch>` | Checkout remote branch as worktree |
-| `ha pr <num\|url>` | Checkout GitHub PR as worktree (via `gh`) |
+| `ha pr [-f] <num\|url>` | Checkout GitHub PR as worktree (via `gh`); `-f` resets an existing branch to the PR head, keeping ignored files |
 | `ha extract` | Extract current branch to worktree |
 | `ha mv <name>` | Rename current worktree + branch |
 | `ha del [-f]` | Delete current worktree + branch |
@@ -83,7 +83,7 @@ lifecycle hooks fire for every command that creates or removes a worktree.
 
 | Lifecycle hook | Timing | Fired by |
 |----------------|--------|----------|
-| `post-create` | After a worktree is created, before `post-<cmd>` | `new`, `get`, `pr`, `extract` |
+| `post-create` | After a worktree is created, before `post-<cmd>` | `new`, `get`, `pr` (unless it reuses an existing worktree), `extract` |
 | `pre-remove` | Right before a worktree is removed, after ha's own safety checks | `del`, `gone` (each worktree) |
 
 Put shared setup and teardown (`ha link`, `direnv allow`, stopping containers)
@@ -156,7 +156,7 @@ source /path/to/ha.sh
 - bash or zsh
 - git
 - fzf (for `ha cd`)
-- gh 2.98.0+ (for `ha pr`, which needs `gh pr checkout --worktree`)
+- gh 2.99.0+ (for `ha pr`, which needs `gh pr checkout --worktree` reusing an existing worktree)
 
 ## Development
 

@@ -304,6 +304,32 @@ add_gone() {
 (
   fails=0
   setup
+  log_hooks post-create post-pr
+  # Stand-in for gh: PR head "feat"; checkout reuses an existing worktree, as
+  # gh does, and logs whether --force came through.
+  gh() {
+    case "$1 $2" in
+      "pr view") echo feat ;;
+      "pr checkout")
+        echo "checkout ${6:-}" >> "$tmp/log"
+        [[ -d "$5" ]] || git worktree add -q "$5" -b feat
+        ;;
+    esac
+  }
+  cd "$tmp/base" || exit 1
+  ha pr 1 >/dev/null 2>&1
+  cd "$tmp/base" || exit 1
+  ha pr -f 1 >/dev/null 2>&1
+  check "pr: post-create only when the worktree is new; -f passed on" \
+    "checkout |post-create feat base@feat|post-pr feat base@feat|checkout --force|post-pr feat base@feat" \
+    "$(paste -sd'|' "$tmp/log")"
+  rm -rf "$tmp"
+  exit $fails
+) || fails=$((fails + $?))
+
+(
+  fails=0
+  setup
   log_hooks post-create
   git -C "$tmp/base" worktree add -q "$tmp/base@foo" -b foo
   cd "$tmp/base@foo" || exit 1
